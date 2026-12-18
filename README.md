@@ -2,39 +2,47 @@
 
 ## Overview
 
-An event-driven Python automation engine for managing hotel operations through REST APIs.
+An event-driven Python automation system designed to manage hotel operations through REST APIs, with automated room allocation, housekeeping, guest communication, maintenance and inspection management.
 
-## Features
+## Key Features
 
-- Automated room allocation and room category validation.
-- Wheelchair accessibility and maximum floor restrictions.
-- Guest room upgrade requirement detection.
+- Automated room allocation based on availability and room category.
+- Accessibility and floor restriction detection.
+- Guest room upgrade requirement handling.
 - Priority-based housekeeping and maintenance scheduling.
 - Guest message classification and automated responses.
-- Safety-related message prioritization.
-- Inspection notice detection and restricted room management.
-- Guest relocation planning and destination conflict prevention.
-- Duplicate event protection.
-- API rate limiting and exponential backoff.
-- Graceful shutdown and execution summaries.
+- Safety incident prioritization and escalation.
+- Automatic guest relocation during inspection incidents.
+- Room occupancy verification after relocation.
+- Event deduplication and pagination.
+- API rate limiting and retry mechanisms.
+- Automated unit and regression testing.
 
 ## Technology Stack
 
 Python, REST APIs, Requests, Pytest, python-dotenv, Git and GitHub.
 
+## Architecture
+
+- `api_client.py` — API communication and authentication.
+- `main.py` — Central automation engine.
+- `event_processor.py` — Event processing and guest requirements.
+- `room_manager.py` — Room allocation and relocation planning.
+- `housekeeping.py` — Cleaning operations.
+- `guest_support.py` — Message classification and responses.
+- `maintenance.py` — Repair scheduling.
+- `incident_handler.py` — Inspection management and relocation.
+
 ## Installation
+
+Create a virtual environment and install dependencies:
 
 ```bash
 python -m venv venv
-```
-
-Activate the virtual environment and install dependencies:
-
-```bash
 pip install -r requirements.txt
 ```
 
-Create a `.env` file with the following configuration:
+Configure environment variables in a `.env` file:
 
 ```env
 HOTEL_API_URL=your_api_url
@@ -43,36 +51,54 @@ HOTEL_API_KEY=your_api_key
 
 ## Execution
 
-Start an active hotel simulation session and execute:
+Start an authorized hotel simulation session and run:
 
 ```bash
 python -u main.py
 ```
 
-## Automated Testing
+## Testing
 
 ```bash
 python -m pytest -q
 ```
 
-Latest verified result: 47 passed.
+## Assessment Results
 
-## Practice Performance
+| Attempt | Score |
+|---|---:|
+| Practice 1 | 58/100 |
+| Practice 2 | 62/100 |
+| Practice 3 | 89/100 |
+| Practice 4 | 91/100 |
+| Final assessment | 34/100 |
 
-| Metric | First Practice | Second Practice |
-|---|---:|---:|
-| Overall score | 58/100 | 62/100 |
-| Events processed | 52 | 52 |
-| Guest messages replied | 10 | 11 |
-| Repairs dispatched | 3 | 3 |
+## Post-Assessment Improvements
+
+The final assessment exposed limitations in handling unfamiliar natural-language requests and inspection instructions.
+
+A separate improvement branch introduces:
+
+- Expanded accessibility and guest requirement detection.
+- Improved inspection deadline and duration parsing.
+- Expanded maintenance and safety message classification.
+- Improved repair scheduling.
+- Room availability prioritization.
+- Additional regression tests.
+
+These improvements were developed after the final assessment and have not been validated through another live final run.
 
 ## Security
 
-API credentials are stored in environment variables and excluded from version control.
+API credentials are managed through environment variables and excluded from version control.
 
-## Current Limitations
+## Future Enhancements
 
-Guest relocation planning is implemented. Automatic relocation execution requires live API verification. Guest message classification uses rule-based keyword detection.
+- Semantic natural-language understanding.
+- Global room allocation optimization.
+- Persistent event state and recovery.
+- Improved multilingual support.
+- Comprehensive integration and scenario testing.
 
 ## Author
 

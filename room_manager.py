@@ -15,11 +15,24 @@ class RoomManager:
         "step free",
         "no stairs",
         "cannot climb stairs",
+        "can't climb stairs",
         "mobility",
         "walking difficulty",
         "ground floor",
         "first floor",
-        "floor 1"
+        "floor 1",
+        "crutches",
+        "walking frame",
+        "knee surgery",
+        "hip surgery",
+        "can't manage a single step",
+        "cannot manage a single step",
+        "unable to climb",
+        "cannot use stairs",
+        "can't use stairs",
+        "difficulty walking",
+        "avoid stairs",
+        "without stairs"
     ]
 
     BIGGER_ROOM_KEYWORDS = [
@@ -29,18 +42,41 @@ class RoomManager:
         "bigger room",
         "larger room",
         "sister is joining",
-        "partner is joining"
+        "partner is joining",
+        "partner got the days off",
+        "partner will join",
+        "partner is coming",
+        "joining me",
+        "coming with me",
+        "two of us",
+        "another guest",
+        "additional guest",
+        "extra person",
+        "booked for one but"
     ]
 
     def __init__(self, api):
+
         self.api = api
         self.blocked_rooms = set()
 
-    def requires_accessibility(self, booking):
-
-        comment = (booking.get("comment") or "").lower()
+    @staticmethod
+    def normalize(text):
 
         return (
+            (text or "")
+            .lower()
+            .replace("’", "'")
+            .replace("–", "-")
+        )
+
+    def requires_accessibility(self, booking):
+
+        comment = self.normalize(
+            booking.get("comment")
+        )
+
+        return bool(
             booking.get("step_free", False)
             or any(
                 word in comment
@@ -50,14 +86,19 @@ class RoomManager:
 
     def required_room_rank(self, booking):
 
-        required_rank = self.ROOM_RANK[booking["room_type"]]
+        required_rank = self.ROOM_RANK[
+            booking["room_type"]
+        ]
 
-        comment = (booking.get("comment") or "").lower()
+        comment = self.normalize(
+            booking.get("comment")
+        )
 
         if any(
             word in comment
             for word in self.BIGGER_ROOM_KEYWORDS
         ):
+
             required_rank = max(
                 required_rank,
                 self.ROOM_RANK["double"]
@@ -67,97 +108,137 @@ class RoomManager:
 
     def maximum_floor(self, booking):
 
-        comment = (booking.get("comment") or "").lower()
+        comment = self.normalize(
+            booking.get("comment")
+        )
+
+        if self.requires_accessibility(booking):
+            return 1
 
         floor_numbers = {
             "first": 1,
             "second": 2,
             "third": 3,
-            "fourth": 4
+            "fourth": 4,
+            "one": 1,
+            "two": 2,
+            "three": 3,
+            "four": 4
         }
 
-        match = re.search(
-            r"(?:nothing above|not above|no higher than|"
-            r"at most|no floors above)\s+"
-            r"(?:the\s+)?"
-            r"(first|second|third|fourth|[1-4])"
-            r"(?:st|nd|rd|th)?\s+floor",
-            comment
-        )
+        patterns = [
+            (
+                r"(?:nothing above|not above|"
+                r"no higher than|at most|"
+                r"no floors above|no higher up than)"
+                r"\s+(?:the\s+)?"
+                r"(first|second|third|fourth|[1-4])"
+                r"(?:st|nd|rd|th)?\s+"
+                r"(?:floor|level)"
+            ),
+            (
+                r"(?:the\s+)?"
+                r"(one|two|three|four|[1-4])"
+                r"\s+(?:lowest|bottom)"
+                r"\s+(?:floors?|levels?)"
+            )
+        ]
 
-        if match:
+        limits = []
 
-            value = match.group(1)
+        for pattern in patterns:
 
-            if value.isdigit():
-                return int(value)
+            match = re.search(pattern, comment)
 
-            return floor_numbers[value]
+            if match:
+
+                value = match.group(1)
+
+                if value.isdigit():
+                    limits.append(int(value))
+                else:
+                    limits.append(
+                        floor_numbers[value]
+                    )
 
         if any(
             phrase in comment
             for phrase in [
                 "scared of heights",
                 "afraid of heights",
-                "fear of heights"
+                "fear of heights",
+                "panics when she looks down",
+                "panics when he looks down",
+                "vertigo",
+                "lower floors only",
+                "low floor please"
             ]
         ):
-            return 2
 
-        return 4
+            limits.append(2)
+
+        return min(limits) if limits else 4
 
     def suitable_rooms(self, booking, rooms):
 
-        required_rank = self.required_room_rank(booking)
-
-        requires_accessibility = (
-            self.requires_accessibility(booking)
+        required_rank = self.required_room_rank(
+            booking
         )
 
-        maximum_floor = self.maximum_floor(booking)
+        accessibility = self.requires_accessibility(
+            booking
+        )
 
-        comment = (booking.get("comment") or "").lower()
+        maximum_floor = self.maximum_floor(
+            booking
+        )
+
+        comment = self.normalize(
+            booking.get("comment")
+        )
 
         candidates = []
 
         for room in rooms:
 
-            # Exclude restricted rooms
             if room["room"] in self.blocked_rooms:
                 continue
 
-            # Exclude occupied rooms
             if room["occupied_by"] is not None:
                 continue
 
-            # Exclude dirty rooms
             if not room["clean"]:
                 continue
 
-            # Exclude rooms currently being cleaned
             if room["cleaner_inside"]:
                 continue
 
-            # Prevent room downgrades
-            if self.ROOM_RANK[room["type"]] < required_rank:
+            if (
+                self.ROOM_RANK[room["type"]]
+                < required_rank
+            ):
                 continue
 
-            # Handle accessibility requirements
-            if requires_accessibility and room["floor"] != 1:
+            if accessibility and room["floor"] != 1:
                 continue
 
-            # Respect maximum floor restrictions
             if room["floor"] > maximum_floor:
                 continue
 
-            # Handle specific floor requests
             floor_match = re.search(
                 r"\bfloor\s+([1-4])\b",
                 comment
             )
 
-            if floor_match and not requires_accessibility:
-                if room["floor"] != int(floor_match.group(1)):
+            if (
+                floor_match
+                and not accessibility
+                and maximum_floor == 4
+            ):
+
+                if room["floor"] != int(
+                    floor_match.group(1)
+                ):
                     continue
 
             candidates.append(room)
@@ -166,18 +247,23 @@ class RoomManager:
 
     def find_best_room(self, booking, rooms):
 
-        candidates = self.suitable_rooms(booking, rooms)
+        candidates = self.suitable_rooms(
+            booking,
+            rooms
+        )
 
         if not candidates:
             return None
 
+        accessibility = self.requires_accessibility(
+            booking
+        )
+
         candidates.sort(
             key=lambda room: (
                 self.ROOM_RANK[room["type"]],
-
                 room["floor"] == 1
-                and not self.requires_accessibility(booking),
-
+                and not accessibility,
                 room["room"]
             )
         )
@@ -186,11 +272,11 @@ class RoomManager:
 
     def plan_relocation(self, booking, rooms):
 
-        # Identify the guest's current room
         current_room = next(
             (
                 room for room in rooms
-                if room["occupied_by"] == booking["booking_id"]
+                if room["occupied_by"]
+                == booking["booking_id"]
             ),
             None
         )
@@ -198,19 +284,17 @@ class RoomManager:
         if current_room is None:
             return None
 
-        # Preserve original booking information
         updated_booking = booking.copy()
 
-        # Prevent downgrading the current room
         if (
             self.ROOM_RANK[current_room["type"]]
             > self.required_room_rank(booking)
         ):
+
             updated_booking["room_type"] = (
                 current_room["type"]
             )
 
-        # Find a suitable alternative room
         target_room = self.find_best_room(
             updated_booking,
             rooms
@@ -229,14 +313,18 @@ class RoomManager:
 
         rooms = self.api.get_rooms()["rooms"]
 
-        # Prevent duplicate room assignments
         if any(
-            room["occupied_by"] == booking["booking_id"]
+            room["occupied_by"]
+            == booking["booking_id"]
             for room in rooms
         ):
+
             return True
 
-        best_room = self.find_best_room(booking, rooms)
+        best_room = self.find_best_room(
+            booking,
+            rooms
+        )
 
         if best_room is None:
 
@@ -251,6 +339,8 @@ class RoomManager:
             booking["booking_id"],
             best_room["room"]
         )
+
+        booking["room"] = best_room["room"]
 
         print(
             f"Assigned {booking['booking_id']} "
