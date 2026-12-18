@@ -45,12 +45,14 @@ class IncidentHandler:
             duration = 120
 
         else:
+
             match = re.search(
                 r"(\d+)\s*(hour|minute)",
                 text.lower()
             )
 
             if match:
+
                 duration = int(match.group(1))
 
                 if match.group(2) == "hour":
@@ -60,32 +62,37 @@ class IncidentHandler:
             return None
 
         return {
-            "rooms": list(set(rooms)),
+            "rooms": sorted(set(rooms)),
             "deadline": deadline_minutes,
             "release_time": deadline_minutes + duration
         }
 
     def register(self, event_id, notice):
 
+        # Prevent duplicate incident registration
         if event_id in self.incidents:
             return
 
         text = notice["text"]
 
-        if not all(word in text.lower() for word in [
-            "empty", "clean"
-        ]):
+        if not all(
+            word in text.lower()
+            for word in ["empty", "clean"]
+        ):
+
             print("Manual review required:", text)
             return
 
         incident = self.parse_notice(text)
 
         if incident is None:
+
             print("Manual review required:", text)
             return
 
         self.incidents[event_id] = incident
 
+        # Block inspection rooms until inspection ends
         for room in incident["rooms"]:
 
             self.blocked_rooms[room] = max(
@@ -110,3 +117,84 @@ class IncidentHandler:
             for room in self.blocked_rooms
             if self.is_blocked(room, hotel_time)
         }
+
+    def process_relocations(
+        self, bookings, room_manager, hotel_time
+    ):
+
+        blocked_rooms = self.get_blocked_rooms(
+            hotel_time
+        )
+
+        if not blocked_rooms:
+            return []
+
+        # Retrieve current hotel room information
+        response = self.api.get_rooms()
+
+        # Copy room data for local planning
+        rooms = [
+            room.copy()
+            for room in response["rooms"]
+        ]
+
+        room_manager.blocked_rooms = blocked_rooms
+
+        plans = []
+
+        # Identify guests occupying inspection rooms
+        for room in rooms:
+
+            if room["room"] not in blocked_rooms:
+                continue
+
+            booking_id = room["occupied_by"]
+
+            if booking_id is None:
+                continue
+
+            booking = bookings.get(booking_id)
+
+            if booking is None:
+
+                print(
+                    f"Booking unavailable: {booking_id}"
+                )
+
+                continue
+
+            # Find a suitable alternative room
+            plan = room_manager.plan_relocation(
+                booking,
+                rooms
+            )
+
+            if plan is None:
+
+                print(
+                    f"No relocation available for "
+                    f"{booking_id}"
+                )
+
+                continue
+
+            plans.append(plan)
+
+            # Reserve destination locally to prevent
+            # assigning two guests to the same room
+            for target in rooms:
+
+                if target["room"] == plan["to_room"]:
+
+                    target["occupied_by"] = booking_id
+
+                    break
+
+            print(
+                f"RELOCATION REQUIRED: "
+                f"{booking_id} | "
+                f"Room {plan['from_room']} -> "
+                f"Room {plan['to_room']}"
+            )
+
+        return plans
