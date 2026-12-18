@@ -65,6 +65,47 @@ class RoomManager:
 
         return required_rank
 
+    def maximum_floor(self, booking):
+
+        comment = (booking.get("comment") or "").lower()
+
+        floor_numbers = {
+            "first": 1,
+            "second": 2,
+            "third": 3,
+            "fourth": 4
+        }
+
+        match = re.search(
+            r"(?:nothing above|not above|no higher than|"
+            r"at most|no floors above)\s+"
+            r"(?:the\s+)?"
+            r"(first|second|third|fourth|[1-4])"
+            r"(?:st|nd|rd|th)?\s+floor",
+            comment
+        )
+
+        if match:
+
+            value = match.group(1)
+
+            if value.isdigit():
+                return int(value)
+
+            return floor_numbers[value]
+
+        if any(
+            phrase in comment
+            for phrase in [
+                "scared of heights",
+                "afraid of heights",
+                "fear of heights"
+            ]
+        ):
+            return 2
+
+        return 4
+
     def suitable_rooms(self, booking, rooms):
 
         required_rank = self.required_room_rank(booking)
@@ -72,6 +113,8 @@ class RoomManager:
         requires_accessibility = (
             self.requires_accessibility(booking)
         )
+
+        maximum_floor = self.maximum_floor(booking)
 
         comment = (booking.get("comment") or "").lower()
 
@@ -101,6 +144,10 @@ class RoomManager:
 
             # Handle accessibility requirements
             if requires_accessibility and room["floor"] != 1:
+                continue
+
+            # Respect maximum floor restrictions
+            if room["floor"] > maximum_floor:
                 continue
 
             # Handle specific floor requests

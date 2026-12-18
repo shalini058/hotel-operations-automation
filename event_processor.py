@@ -14,12 +14,12 @@ class EventProcessor:
         self.bookings = {}
         self.cancelled = set()
         self.departed = set()
+
         self.pending_arrivals = set()
+        self.arrival_times = {}
 
         self.messages = {}
         self.notices = {}
-
-        self.arrival_times = {}
 
     def initialize(self):
 
@@ -30,7 +30,9 @@ class EventProcessor:
             for booking in bookings
         }
 
-        print(f"Loaded {len(self.bookings)} bookings")
+        print(
+            f"Initialized {len(self.bookings)} bookings"
+        )
 
     def process_events(self):
 
@@ -40,6 +42,7 @@ class EventProcessor:
 
         events = response["events"]
 
+        # Process events in chronological order
         events.sort(
             key=lambda event: (
                 event["occurred_at"],
@@ -51,6 +54,7 @@ class EventProcessor:
 
             event_id = event["event_id"]
 
+            # Prevent duplicate event processing
             if event_id in self.processed_events:
                 continue
 
@@ -69,66 +73,94 @@ class EventProcessor:
 
         print(
             f"[{event['occurred_at']}] "
-            f"{event_type}"
+            f"Processing {event_type}"
         )
 
+        # New booking
         if event_type == "booking.created":
 
-            if booking_id not in self.cancelled:
-                if booking_id not in self.departed:
-                    self.bookings[booking_id] = data
+            if (
+                booking_id not in self.cancelled
+                and booking_id not in self.departed
+            ):
+                self.bookings[booking_id] = data
 
+        # Booking cancellation
         elif event_type == "booking.cancelled":
 
             self.cancelled.add(booking_id)
 
-            self.pending_arrivals.discard(booking_id)
+            self.pending_arrivals.discard(
+                booking_id
+            )
 
-            self.arrival_times.pop(booking_id, None)
+            self.arrival_times.pop(
+                booking_id, None
+            )
 
             if booking_id in self.bookings:
+
                 self.bookings[booking_id]["status"] = (
                     "cancelled"
                 )
 
+        # Guest arrival
         elif event_type == "guest.arrived":
 
-            if booking_id not in self.cancelled:
-                if booking_id not in self.departed:
+            if (
+                booking_id not in self.cancelled
+                and booking_id not in self.departed
+            ):
 
-                    self.pending_arrivals.add(booking_id)
+                self.pending_arrivals.add(
+                    booking_id
+                )
 
-                    self.arrival_times.setdefault(
-                        booking_id,
-                        event["occurred_at"]
-                    )
+                self.arrival_times.setdefault(
+                    booking_id,
+                    event["occurred_at"]
+                )
 
+        # Guest checkout
         elif event_type == "guest.checked_out":
 
             self.departed.add(booking_id)
 
-            self.pending_arrivals.discard(booking_id)
+            self.pending_arrivals.discard(
+                booking_id
+            )
 
-            self.arrival_times.pop(booking_id, None)
+            self.arrival_times.pop(
+                booking_id, None
+            )
 
             if booking_id in self.bookings:
+
                 self.bookings[booking_id]["status"] = (
                     "checked_out"
                 )
 
+        # Guest message
         elif event_type == "message.received":
 
             self.messages[data["message_id"]] = data
 
+        # Unexpected hotel incident
         elif event_type == "notice":
 
             self.notices[event["event_id"]] = data
 
-            print("IMPORTANT NOTICE:", data["text"])
+            print(
+                "IMPORTANT NOTICE:",
+                data["text"]
+            )
 
         else:
 
-            print("Unknown event:", event_type)
+            print(
+                "Unknown event:",
+                event_type
+            )
 
     def update_guest_requirements(self):
 
@@ -136,34 +168,58 @@ class EventProcessor:
 
             booking_id = message.get("booking_id")
 
-            if booking_id in self.cancelled:
+            # Ignore cancelled and departed guests
+            if (
+                booking_id in self.cancelled
+                or booking_id in self.departed
+            ):
                 continue
 
-            if booking_id in self.departed:
-                continue
-
-            booking = self.bookings.get(booking_id)
+            booking = self.bookings.get(
+                booking_id
+            )
 
             if booking is None:
                 continue
 
-            text = message.get("text", "").lower()
+            text = (
+                message.get("text") or ""
+            ).lower()
 
+            # Detect accessibility requirements
             accessibility = any(
                 word in text
-                for word in RoomManager.ACCESSIBILITY_KEYWORDS
+                for word in
+                RoomManager.ACCESSIBILITY_KEYWORDS
             )
 
+            # Detect bigger room requirements
             bigger_room = any(
                 word in text
-                for word in RoomManager.BIGGER_ROOM_KEYWORDS
+                for word in
+                RoomManager.BIGGER_ROOM_KEYWORDS
             )
 
-            if not accessibility and not bigger_room:
+            # Detect maximum floor restrictions
+            maximum_floor = (
+                self.room_manager.maximum_floor(
+                    {"comment": text}
+                )
+            )
+
+            floor_restriction = maximum_floor < 4
+
+            # Ignore unrelated guest messages
+            if not (
+                accessibility
+                or bigger_room
+                or floor_restriction
+            ):
                 continue
 
             comment = booking.get("comment") or ""
 
+            # Prevent duplicate booking comments
             if text not in comment.lower():
 
                 booking["comment"] = (
@@ -171,33 +227,46 @@ class EventProcessor:
                 ).strip()
 
                 print(
-                    f"Updated guest requirements: "
-                    f"{booking_id}"
+                    f"Updated guest requirements "
+                    f"for {booking_id}"
                 )
 
+                if floor_restriction:
+
+                    print(
+                        f"Maximum permitted floor: "
+                        f"{maximum_floor}"
+                    )
+
+            # Update accessibility flag
             if accessibility:
 
                 booking["step_free"] = True
 
-            if bigger_room:
+            # Upgrade single-room requirement
+            if (
+                bigger_room
+                and booking["room_type"] == "single"
+            ):
 
-                if booking["room_type"] == "single":
-
-                    booking["room_type"] = "double"
+                booking["room_type"] = "double"
 
     def process_arrivals(self):
 
         pending = [
             self.bookings[booking_id]
+
             for booking_id in self.pending_arrivals
+
             if booking_id in self.bookings
+
             and booking_id not in self.cancelled
+
             and booking_id not in self.departed
         ]
 
         # Prioritize guests waiting longest,
-        # followed by accessibility and room size
-
+        # followed by more restrictive room requirements
         pending.sort(
             key=lambda booking: (
 
@@ -210,9 +279,15 @@ class EventProcessor:
                     booking
                 ),
 
+                self.room_manager.maximum_floor(
+                    booking
+                ),
+
                 -self.room_manager.required_room_rank(
                     booking
-                )
+                ),
+
+                booking["booking_id"]
             )
         )
 
@@ -237,4 +312,8 @@ class EventProcessor:
 
             except Exception as error:
 
-                print("Allocation error:", error)
+                print(
+                    f"Allocation error for "
+                    f"{booking['booking_id']}: "
+                    f"{error}"
+                )
