@@ -1,19 +1,18 @@
 import re
+import requests
 
 
 class IncidentHandler:
 
     def __init__(self, api):
-
         self.api = api
         self.incidents = {}
         self.blocked_rooms = {}
+        self.completed_relocations = set()
 
     @staticmethod
     def to_minutes(value):
-
         hours, minutes = map(int, value.split(":"))
-
         return hours * 60 + minutes
 
     def parse_notice(self, text):
@@ -37,22 +36,21 @@ class IncidentHandler:
         )
 
         duration = None
+        lower_text = text.lower()
 
-        if "one hour" in text.lower():
+        if "one hour" in lower_text:
             duration = 60
 
-        elif "two hours" in text.lower():
+        elif "two hours" in lower_text:
             duration = 120
 
         else:
-
             match = re.search(
                 r"(\d+)\s*(hour|minute)",
-                text.lower()
+                lower_text
             )
 
             if match:
-
                 duration = int(match.group(1))
 
                 if match.group(2) == "hour":
@@ -69,7 +67,6 @@ class IncidentHandler:
 
     def register(self, event_id, notice):
 
-        # Prevent duplicate incident registration
         if event_id in self.incidents:
             return
 
@@ -79,20 +76,17 @@ class IncidentHandler:
             word in text.lower()
             for word in ["empty", "clean"]
         ):
-
             print("Manual review required:", text)
             return
 
         incident = self.parse_notice(text)
 
         if incident is None:
-
             print("Manual review required:", text)
             return
 
         self.incidents[event_id] = incident
 
-        # Block inspection rooms until inspection ends
         for room in incident["rooms"]:
 
             self.blocked_rooms[room] = max(
@@ -119,36 +113,40 @@ class IncidentHandler:
         }
 
     def process_relocations(
-        self, bookings, room_manager, hotel_time
+        self,
+        bookings,
+        room_manager,
+        hotel_time
     ):
 
         blocked_rooms = self.get_blocked_rooms(
             hotel_time
         )
 
+        room_manager.blocked_rooms = blocked_rooms
+
         if not blocked_rooms:
             return []
 
-        # Retrieve current hotel room information
-        response = self.api.get_rooms()
+        pending_plans = []
 
-        # Copy room data for local planning
-        rooms = [
-            room.copy()
-            for room in response["rooms"]
-        ]
+        for room_number in sorted(blocked_rooms):
 
-        room_manager.blocked_rooms = blocked_rooms
+            response = self.api.get_rooms()
+            rooms = response["rooms"]
 
-        plans = []
+            current_room = next(
+                (
+                    room for room in rooms
+                    if room["room"] == room_number
+                ),
+                None
+            )
 
-        # Identify guests occupying inspection rooms
-        for room in rooms:
-
-            if room["room"] not in blocked_rooms:
+            if current_room is None:
                 continue
 
-            booking_id = room["occupied_by"]
+            booking_id = current_room["occupied_by"]
 
             if booking_id is None:
                 continue
@@ -156,45 +154,88 @@ class IncidentHandler:
             booking = bookings.get(booking_id)
 
             if booking is None:
-
                 print(
-                    f"Booking unavailable: {booking_id}"
+                    "Booking unavailable:",
+                    booking_id
                 )
-
                 continue
 
-            # Find a suitable alternative room
             plan = room_manager.plan_relocation(
                 booking,
                 rooms
             )
 
             if plan is None:
-
                 print(
-                    f"No relocation available for "
-                    f"{booking_id}"
+                    "No relocation available:",
+                    booking_id
                 )
-
                 continue
 
-            plans.append(plan)
+            try:
 
-            # Reserve destination locally to prevent
-            # assigning two guests to the same room
-            for target in rooms:
+                print(
+                    f"RELOCATING {booking_id}: "
+                    f"{plan['from_room']} -> "
+                    f"{plan['to_room']}"
+                )
 
-                if target["room"] == plan["to_room"]:
+                self.api.assign_room(
+                    booking_id,
+                    plan["to_room"]
+                )
 
-                    target["occupied_by"] = booking_id
+            except requests.RequestException as error:
 
-                    break
+                if (
+                    error.response is not None
+                    and error.response.status_code == 410
+                ):
+                    raise
 
-            print(
-                f"RELOCATION REQUIRED: "
-                f"{booking_id} | "
-                f"Room {plan['from_room']} -> "
-                f"Room {plan['to_room']}"
-            )
+                print("Relocation API error:", error)
 
-        return plans
+            # Verify actual occupancy before marking
+            # relocation successful.
+
+            updated_rooms = self.api.get_rooms()["rooms"]
+
+            occupied_rooms = [
+                room["room"]
+                for room in updated_rooms
+                if room["occupied_by"] == booking_id
+            ]
+
+            if occupied_rooms == [plan["to_room"]]:
+
+                self.completed_relocations.add(
+                    (
+                        booking_id,
+                        plan["from_room"],
+                        plan["to_room"]
+                    )
+                )
+
+                booking["room"] = plan["to_room"]
+
+                print(
+                    f"RELOCATION SUCCESS: "
+                    f"{booking_id} moved to "
+                    f"{plan['to_room']}"
+                )
+
+                print(
+                    f"Room {plan['from_room']} "
+                    "ready for housekeeping."
+                )
+
+            else:
+
+                pending_plans.append(plan)
+
+                print(
+                    "Relocation not confirmed:",
+                    booking_id
+                )
+
+        return pending_plans
