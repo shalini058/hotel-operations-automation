@@ -2,44 +2,77 @@
 
 ## Overview
 
-A Python-based automation engine designed to manage hotel operations through REST APIs in a simulated hotel environment.
+An event-driven Python automation engine for managing hotel operations through REST APIs.
 
 ## Features
 
-- Automated room allocation based on availability and guest requirements.
-- Accessibility and room upgrade requirement detection.
-- Guest arrival prioritization.
-- Automated housekeeping and maintenance dispatch.
-- Guest message classification and response generation.
-- Safety incident detection and restricted room management.
-- Guest relocation planning.
+- Automated room allocation and room category validation.
+- Wheelchair accessibility and maximum floor restrictions.
+- Guest room upgrade requirement detection.
+- Priority-based housekeeping and maintenance scheduling.
+- Guest message classification and automated responses.
+- Safety-related message prioritization.
+- Inspection notice detection and restricted room management.
+- Guest relocation planning and destination conflict prevention.
 - Duplicate event protection.
 - API rate limiting and exponential backoff.
 - Graceful shutdown and execution summaries.
 
 ## Technology Stack
 
-Python, Requests, Pytest, REST APIs, python-dotenv.
+Python, REST APIs, Requests, Pytest, python-dotenv, Git and GitHub.
 
-## Setup
+## Installation
 
-1. Create a Python virtual environment.
-2. Install dependencies using `pip install -r requirements.txt`.
-3. Create a `.env` file containing `HOTEL_API_URL` and `HOTEL_API_KEY`.
-4. Start an active hotel practice session.
-5. Execute `python -u main.py`.
+```bash
+python -m venv venv
+```
 
-## Testing
+Activate the virtual environment and install dependencies:
 
-Run `python -m pytest -v` to execute the unit tests.
+```bash
+pip install -r requirements.txt
+```
 
-## Practice Results
+Create a `.env` file with the following configuration:
 
-The initial practice run processed 52 events, replied to 10 guest messages, dispatched 3 repairs and registered 1 incident.
+```env
+HOTEL_API_URL=your_api_url
+HOTEL_API_KEY=your_api_key
+```
+
+## Execution
+
+Start an active hotel simulation session and execute:
+
+```bash
+python -u main.py
+```
+
+## Automated Testing
+
+```bash
+python -m pytest -q
+```
+
+Latest verified result: 47 passed.
+
+## Practice Performance
+
+| Metric | First Practice | Second Practice |
+|---|---:|---:|
+| Overall score | 58/100 | 62/100 |
+| Events processed | 52 | 52 |
+| Guest messages replied | 10 | 11 |
+| Repairs dispatched | 3 | 3 |
+
+## Security
+
+API credentials are stored in environment variables and excluded from version control.
 
 ## Current Limitations
 
-Automatic guest relocation requires confirmation of the reassignment API. Guest request classification currently uses keyword-based rules.
+Guest relocation planning is implemented. Automatic relocation execution requires live API verification. Guest message classification uses rule-based keyword detection.
 
 ## Author
 
